@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   AlertCircle,
@@ -10,11 +10,13 @@ import {
   Download,
   ExternalLink,
   Eye,
+  Flag,
   Lock,
   Maximize2,
   QrCode,
   RefreshCw,
   Settings2,
+  Sparkles,
   Table2,
   Trophy,
   X,
@@ -22,61 +24,98 @@ import {
 import { useApp } from '../../context/AppContext';
 import {
   buildQuizUrl,
+  computeLowestScoreSummary,
   countDistinctMeanings,
   DEFAULT_QUIZ_HOST_URL,
   DEFAULT_SCORE_TAB,
   fetchQuizResultsFromSheet,
   getValidQuizPool,
+  publishQuizSessionClosure,
   SHARED_SCORES_SPREADSHEET_URL,
 } from '../../services/quizService';
-import type { QuizConfigPayload, QuizQuestionMode, QuizScoreRecord } from '../../types/vocab';
+import type {
+  QuizConfigPayload,
+  QuizQuestionMode,
+  QuizScoreRecord,
+  QuizSessionClosure,
+} from '../../types/vocab';
 import { StudentQuizRunner } from './StudentQuizRunner';
 
 const HOST_STORAGE_KEY = 'vocab_classroom_quiz_host_url_v1';
+const ACTIVE_SESSION_KEY = 'vocab_classroom_active_quiz_session_v1';
+
+interface SavedSession {
+  payload: QuizConfigPayload;
+  createdAt: number;
+}
+
+function loadSavedSession(): SavedSession | null {
+  try {
+    const raw = localStorage.getItem(ACTIVE_SESSION_KEY);
+    return raw ? (JSON.parse(raw) as SavedSession) : null;
+  } catch {
+    return null;
+  }
+}
 
 export function QuizAdmin() {
   const { sheetConfig, vocab, setActiveTab } = useApp();
 
+  const savedSession = useMemo(() => loadSavedSession(), []);
+
   const [title, setTitle] = useState(() =>
-    sheetConfig?.tabName ? `Kiểm tra Từ vựng - ${sheetConfig.tabName}` : 'Kiểm tra Từ vựng',
+    savedSession?.payload.t ??
+    (sheetConfig?.tabName ? `Kiểm tra Từ vựng - ${sheetConfig.tabName}` : 'Kiểm tra Từ vựng'),
   );
-  const [questionCount, setQuestionCount] = useState(10);
-  const [durationMinutes, setDurationMinutes] = useState(5);
-  const [rangeStart, setRangeStart] = useState(1);
-  const [rangeEnd, setRangeEnd] = useState(vocab.length || 100);
-  const [qMode, setQMode] = useState<QuizQuestionMode>('fixed');
-  const [shuffleOrder, setShuffleOrder] = useState(true);
-  const [targetSheetTab, setTargetSheetTab] = useState(DEFAULT_SCORE_TAB);
+  const [questionCount, setQuestionCount] = useState(savedSession?.payload.n ?? 10);
+  const [durationMinutes, setDurationMinutes] = useState(savedSession?.payload.m ?? 5);
+  const [rangeStart, setRangeStart] = useState(savedSession?.payload.rs ?? 1);
+  const [rangeEnd, setRangeEnd] = useState(savedSession?.payload.re ?? (vocab.length || 100));
+  const [qMode, setQMode] = useState<QuizQuestionMode>(savedSession?.payload.qMode ?? 'fixed');
+  const [shuffleOrder, setShuffleOrder] = useState(savedSession?.payload.shuf ?? true);
+  const [targetSheetTab, setTargetSheetTab] = useState(
+    savedSession?.payload.dest ?? DEFAULT_SCORE_TAB,
+  );
   const [hostUrl, setHostUrl] = useState(
     () => localStorage.getItem(HOST_STORAGE_KEY) || DEFAULT_QUIZ_HOST_URL,
   );
   const [showAdvancedHost, setShowAdvancedHost] = useState(false);
 
-  const [activePayload, setActivePayload] = useState<QuizConfigPayload | null>(null);
+  const [activePayload, setActivePayload] = useState<QuizConfigPayload | null>(
+    savedSession?.payload ?? null,
+  );
+  const [sessionCreatedAt, setSessionCreatedAt] = useState<number>(
+    savedSession?.createdAt ?? Date.now(),
+  );
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [zoomQr, setZoomQr] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
 
-  // Live Scoreboard state (fetches from shared Google Apps Script using Admin passcode)
+  // Live Scoreboard & Session Closure ("MỜI BẠN LÊN XÓA BẢNG")
   const [passcode, setPasscode] = useState('');
   const [unlockedPasscode, setUnlockedPasscode] = useState('');
   const [loadingResults, setLoadingResults] = useState(false);
   const [resultsError, setResultsError] = useState<string | null>(null);
   const [scores, setScores] = useState<QuizScoreRecord[]>([]);
+  const [closingQuiz, setClosingQuiz] = useState(false);
+  const [closureStatus, setClosureStatus] = useState<QuizSessionClosure | null>(null);
+  const [closureError, setClosureError] = useState<string | null>(null);
+  const [autoCloseOnEnd, setAutoCloseOnEnd] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
-    if (vocab.length > 0) {
+    if (vocab.length > 0 && !savedSession) {
       setRangeStart(1);
       setRangeEnd(vocab.length);
     }
-  }, [vocab.length]);
+  }, [vocab.length, savedSession]);
 
   useEffect(() => {
-    if (sheetConfig?.tabName) {
+    if (sheetConfig?.tabName && !savedSession) {
       setTitle(`Kiểm tra Từ vựng - ${sheetConfig.tabName}`);
     }
-  }, [sheetConfig?.tabName]);
+  }, [sheetConfig?.tabName, savedSession]);
 
   const validPool = useMemo(
     () => getValidQuizPool(vocab, rangeStart, rangeEnd),
@@ -131,8 +170,14 @@ export function QuizAdmin() {
       dest: targetSheetTab.trim() || DEFAULT_SCORE_TAB,
     };
 
+    const createdAt = Date.now();
     setActivePayload(payload);
+    setSessionCreatedAt(createdAt);
+    setClosureStatus(null);
+    setClosureError(null);
     setCopiedUrl(false);
+
+    localStorage.setItem(ACTIVE_SESSION_KEY, JSON.stringify({ payload, createdAt }));
   };
 
   const handleCopyUrl = async () => {
@@ -150,20 +195,131 @@ export function QuizAdmin() {
     link.click();
   };
 
-  const handleFetchResults = async (codeToUse: string) => {
-    const cleanCode = codeToUse.trim();
-    if (!cleanCode) return;
-    setLoadingResults(true);
-    setResultsError(null);
-    const res = await fetchQuizResultsFromSheet(targetSheetTab.trim() || DEFAULT_SCORE_TAB, cleanCode);
-    setLoadingResults(false);
-    if (!res.ok) {
-      setResultsError(res.error || 'Không tải được điểm.');
+  const handleFetchResults = useCallback(
+    async (codeToUse: string, silent = false) => {
+      const cleanCode = codeToUse.trim();
+      if (!cleanCode) return null;
+      if (!silent) {
+        setLoadingResults(true);
+        setResultsError(null);
+      }
+      const tabName = activePayload?.dest || targetSheetTab.trim() || DEFAULT_SCORE_TAB;
+      const res = await fetchQuizResultsFromSheet(tabName, cleanCode);
+      if (!silent) setLoadingResults(false);
+      if (!res.ok) {
+        if (!silent) setResultsError(res.error || 'Không tải được điểm.');
+        return null;
+      }
+      setUnlockedPasscode(cleanCode);
+      setScores(res.results);
+      return res.results;
+    },
+    [activePayload?.dest, targetSheetTab],
+  );
+
+  // Filter submissions belonging to the currently active QR quiz session
+  const sessionScores = useMemo(() => {
+    if (!activePayload) return [];
+    return scores.filter((row) => {
+      const matchTitle = !row.testTitle || row.testTitle === activePayload.t;
+      const ts = row.timestamp ? Date.parse(row.timestamp) : NaN;
+      const matchTime = Number.isNaN(ts) || ts >= sessionCreatedAt - 15000;
+      return matchTitle && matchTime;
+    });
+  }, [scores, activePayload, sessionCreatedAt]);
+
+  const liveLowestPreview = useMemo(
+    () => computeLowestScoreSummary(sessionScores),
+    [sessionScores],
+  );
+
+  // Auto-poll live scores every 5 seconds while unlocked & quiz is active
+  useEffect(() => {
+    if (!unlockedPasscode || !activePayload || closureStatus?.ended) return;
+    const timer = window.setInterval(() => {
+      handleFetchResults(unlockedPasscode, true);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [unlockedPasscode, activePayload, closureStatus?.ended, handleFetchResults]);
+
+  // Class session countdown clock (for optional auto-close)
+  useEffect(() => {
+    if (!activePayload || closureStatus?.ended) return;
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [activePayload, closureStatus?.ended]);
+
+  const sessionEndMs = activePayload ? sessionCreatedAt + activePayload.m * 60 * 1000 : 0;
+  const sessionSecondsRemaining = activePayload
+    ? Math.max(0, Math.ceil((sessionEndMs - nowMs) / 1000))
+    : 0;
+
+  const handleCloseQuizAndAnnounce = useCallback(async () => {
+    if (!activePayload || !unlockedPasscode || closingQuiz) return;
+    setClosingQuiz(true);
+    setClosureError(null);
+
+    // Pull freshest rows from Google Sheet before computing lowest student
+    const fresh = (await handleFetchResults(unlockedPasscode, true)) ?? scores;
+    const latestSessionScores = fresh.filter((row) => {
+      const matchTitle = !row.testTitle || row.testTitle === activePayload.t;
+      const ts = row.timestamp ? Date.parse(row.timestamp) : NaN;
+      const matchTime = Number.isNaN(ts) || ts >= sessionCreatedAt - 15000;
+      return matchTitle && matchTime;
+    });
+
+    const summary = computeLowestScoreSummary(latestSessionScores);
+    if (!summary) {
+      setClosingQuiz(false);
+      setClosureError('Chưa có học viên nào nộp bài cho đợt kiểm tra này.');
       return;
     }
-    setUnlockedPasscode(cleanCode);
-    setScores(res.results);
-  };
+
+    const closure: QuizSessionClosure = {
+      ended: true,
+      seed: activePayload.seed,
+      title: activePayload.t,
+      minPercentage: summary.minPercentage,
+      lowestIds: summary.lowestIds,
+      lowestNames: summary.lowestNames,
+      totalStudents: summary.totalStudents,
+      closedAt: new Date().toISOString(),
+    };
+
+    const pub = await publishQuizSessionClosure(closure, unlockedPasscode);
+    setClosingQuiz(false);
+    if (!pub.ok) {
+      setClosureError(pub.error || 'Không gửi được thông báo lên Google Sheet.');
+      return;
+    }
+    setClosureStatus(closure);
+  }, [activePayload, unlockedPasscode, closingQuiz, handleFetchResults, scores, sessionCreatedAt]);
+
+  // Auto-close when timer expires if enabled
+  useEffect(() => {
+    if (
+      autoCloseOnEnd &&
+      unlockedPasscode &&
+      activePayload &&
+      !closureStatus?.ended &&
+      !closingQuiz &&
+      sessionSecondsRemaining === 0 &&
+      sessionScores.length > 0
+    ) {
+      handleCloseQuizAndAnnounce();
+    }
+  }, [
+    autoCloseOnEnd,
+    unlockedPasscode,
+    activePayload,
+    closureStatus?.ended,
+    closingQuiz,
+    sessionSecondsRemaining,
+    sessionScores.length,
+    handleCloseQuizAndAnnounce,
+  ]);
 
   if (previewOpen && activePayload) {
     return (
@@ -505,6 +661,103 @@ export function QuizAdmin() {
         </section>
       </div>
 
+      {/* End Quiz & Announce "MỜI BẠN LÊN XÓA BẢNG" Control */}
+      {activePayload && (
+        <section className="rounded-3xl border border-rose-200 bg-gradient-to-br from-rose-50/70 via-white to-amber-50/50 p-5 shadow-sm sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <h3 className="flex items-center gap-2 text-lg font-extrabold text-slate-900">
+                <Sparkles className="h-5 w-5 text-rose-600" />
+                <span>Kết thúc bài kiểm tra &amp; &ldquo;MỜI BẠN LÊN XÓA BẢNG&rdquo;</span>
+              </h3>
+              <p className="mt-1 text-xs text-slate-600 sm:text-sm">
+                Khi bấm kết thúc (hoặc hết thời gian), hệ thống tìm học viên có <strong>tỉ lệ % thấp nhất lớp</strong> và tự động hiển thị{' '}
+                <strong className="text-rose-600">&ldquo;MỜI BẠN LÊN XÓA BẢNG&rdquo;</strong> trên thiết bị của học viên đó.
+              </p>
+            </div>
+
+            {!closureStatus?.ended && (
+              <div className="flex items-center gap-2 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-slate-700 ring-1 ring-slate-200">
+                <Clock className="h-4 w-4 text-rose-500" />
+                <span>
+                  {sessionSecondsRemaining > 0
+                    ? `Thời gian đợt thi: ${Math.floor(sessionSecondsRemaining / 60)}:${String(sessionSecondsRemaining % 60).padStart(2, '0')}`
+                    : 'Đã hết thời gian đợt thi'}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {!unlockedPasscode ? (
+            <p className="mt-3 text-xs font-semibold text-amber-700">
+              * Vui lòng nhập <strong>Passcode Admin</strong> ở khung Bảng điểm bên dưới để theo dõi học viên nộp bài và phát lệnh kết thúc bài kiểm tra.
+            </p>
+          ) : (
+            <div className="mt-4 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white p-4 ring-1 ring-slate-200">
+                <div className="space-y-1 text-sm">
+                  <div>
+                    Số học viên đã nộp đợt này:{' '}
+                    <strong className="text-indigo-700">{sessionScores.length}</strong>
+                  </div>
+                  {liveLowestPreview && (
+                    <div className="text-xs text-slate-600">
+                      Thấp nhất hiện tại:{' '}
+                      <strong className="text-rose-600">
+                        {liveLowestPreview.minPercentage}% ({liveLowestPreview.lowestNames.join(', ')})
+                      </strong>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={autoCloseOnEnd}
+                      onChange={(e) => setAutoCloseOnEnd(e.target.checked)}
+                      className="h-4 w-4 rounded accent-rose-600"
+                    />
+                    <span>Tự động chốt khi hết giờ</span>
+                  </label>
+
+                  <button
+                    type="button"
+                    disabled={closingQuiz || sessionScores.length === 0}
+                    onClick={handleCloseQuizAndAnnounce}
+                    className="inline-flex items-center gap-2 rounded-xl bg-rose-600 px-5 py-2.5 text-sm font-extrabold text-white shadow-sm transition hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+                  >
+                    <Flag className="h-4 w-4" />
+                    <span>
+                      {closingQuiz
+                        ? 'Đang công bố...'
+                        : closureStatus?.ended
+                          ? 'Cập nhật lại kết quả xóa bảng'
+                          : 'Kết thúc & Gửi lệnh Xóa bảng'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {closureError && (
+                <p className="text-xs font-bold text-rose-600">{closureError}</p>
+              )}
+
+              {closureStatus?.ended && (
+                <div className="animate-pop-in rounded-2xl border-2 border-rose-400 bg-rose-600 p-4 text-center text-white shadow-md">
+                  <p className="text-xs font-bold tracking-wider text-rose-100 uppercase">
+                    Đã gửi thông báo tới máy học viên ({closureStatus.totalStudents} bài nộp)
+                  </p>
+                  <p className="mt-1 text-lg font-black sm:text-xl">
+                    🧽 MỜI BẠN LÊN XÓA BẢNG: {closureStatus.lowestNames.join(', ')} ({closureStatus.minPercentage}%)
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Live Scores from Shared Spreadsheet */}
       <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -567,7 +820,7 @@ export function QuizAdmin() {
           <div className="mt-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-bold text-slate-500">
-                Tổng số bài nộp: <strong className="text-slate-900">{scores.length}</strong>
+                Tổng số bài nộp trong tab: <strong className="text-slate-900">{scores.length}</strong>
               </span>
               <div className="flex gap-2">
                 <button

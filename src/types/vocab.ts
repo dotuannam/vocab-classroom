@@ -98,6 +98,17 @@ export interface QuizScoreRecord {
   durationFormatted?: string;
 }
 
+export interface QuizSessionClosure {
+  ended: boolean;
+  seed: number;
+  title: string;
+  minPercentage: number;
+  lowestIds: string[];
+  lowestNames: string[];
+  totalStudents: number;
+  closedAt: string;
+}
+
 declare global {
   interface Window {
     electronAPI?: {

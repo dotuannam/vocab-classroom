@@ -2,6 +2,7 @@ import type {
   QuizConfigPayload,
   QuizQuestion,
   QuizScoreRecord,
+  QuizSessionClosure,
   QuizSubmissionDetail,
   VocabItem,
 } from '../types/vocab';
@@ -192,7 +193,7 @@ export async function submitQuizScore(params: {
   total: number;
   durationSeconds: number;
   details: QuizSubmissionDetail[];
-}): Promise<{ ok: boolean; error?: string }> {
+}): Promise<{ ok: boolean; submissionId: string; error?: string }> {
   const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const percentage = params.total > 0 ? Math.round((params.score / params.total) * 100) : 0;
 
@@ -227,19 +228,100 @@ export async function submitQuizScore(params: {
     });
 
     if (!res.ok) {
-      return { ok: false, error: `HTTP ${res.status}` };
+      return { ok: false, submissionId: id, error: `HTTP ${res.status}` };
     }
 
     const data = (await res.json()) as { status?: string; message?: string };
     if (data.status && data.status !== 'ok') {
-      return { ok: false, error: data.message || 'Lỗi từ máy chủ Google Apps Script' };
+      return {
+        ok: false,
+        submissionId: id,
+        error: data.message || 'Lỗi từ máy chủ Google Apps Script',
+      };
+    }
+    return { ok: true, submissionId: id };
+  } catch (err) {
+    return {
+      ok: false,
+      submissionId: id,
+      error: err instanceof Error ? err.message : 'Không thể kết nối máy chủ lưu điểm',
+    };
+  }
+}
+
+export function getQuizClosureConfigKey(seed: number): string {
+  return `vocab_quiz_result_${seed}`;
+}
+
+export function computeLowestScoreSummary(records: QuizScoreRecord[]): {
+  minPercentage: number;
+  lowestIds: string[];
+  lowestNames: string[];
+  totalStudents: number;
+} | null {
+  if (records.length === 0) return null;
+  let minPercentage = Infinity;
+  for (const r of records) {
+    const pct = Number(r.percentage);
+    if (Number.isFinite(pct) && pct < minPercentage) {
+      minPercentage = pct;
+    }
+  }
+  if (!Number.isFinite(minPercentage)) return null;
+
+  const lowestRecords = records.filter((r) => Number(r.percentage) === minPercentage);
+  return {
+    minPercentage,
+    lowestIds: lowestRecords.map((r) => r.id).filter(Boolean),
+    lowestNames: Array.from(new Set(lowestRecords.map((r) => r.name).filter(Boolean))),
+    totalStudents: records.length,
+  };
+}
+
+export async function publishQuizSessionClosure(
+  closure: QuizSessionClosure,
+  passcode: string,
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(SHARED_APPS_SCRIPT_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      body: JSON.stringify({
+        action: 'setConfig',
+        passcode,
+        key: getQuizClosureConfigKey(closure.seed),
+        value: closure,
+      }),
+    });
+    if (!res.ok) {
+      return { ok: false, error: `HTTP ${res.status}` };
+    }
+    const data = (await res.json()) as { status?: string; message?: string };
+    if (data.status !== 'ok') {
+      return { ok: false, error: data.message || 'Không thể công bố kết quả.' };
     }
     return { ok: true };
   } catch (err) {
     return {
       ok: false,
-      error: err instanceof Error ? err.message : 'Không thể kết nối máy chủ lưu điểm',
+      error: err instanceof Error ? err.message : 'Lỗi kết nối Apps Script.',
     };
+  }
+}
+
+export async function fetchQuizSessionClosure(seed: number): Promise<QuizSessionClosure | null> {
+  try {
+    const key = getQuizClosureConfigKey(seed);
+    const url = `${SHARED_APPS_SCRIPT_URL}?action=getConfig&key=${encodeURIComponent(key)}&_t=${Date.now()}`;
+    const res = await fetch(url, { method: 'GET', cache: 'no-store' });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { status?: string; value?: QuizSessionClosure | null };
+    if (data.status !== 'ok' || !data.value || typeof data.value !== 'object') return null;
+    return data.value;
+  } catch {
+    return null;
   }
 }
 

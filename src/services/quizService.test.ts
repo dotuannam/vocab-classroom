@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildQuizUrl,
+  computeLowestScoreSummary,
   decodeQuizPayload,
   encodeQuizPayload,
   formatDurationVietnamese,
   generateQuizQuestions,
   getValidQuizPool,
 } from './quizService';
-import type { QuizConfigPayload, VocabItem } from '../types/vocab';
+import type { QuizConfigPayload, QuizScoreRecord, VocabItem } from '../types/vocab';
 
 const SAMPLE_VOCAB: VocabItem[] = [
   {
@@ -135,5 +136,22 @@ describe('quizService', () => {
   it('formats duration in Vietnamese', () => {
     expect(formatDurationVietnamese(65)).toBe('1 phút 05 giây');
     expect(formatDurationVietnamese(42)).toBe('42 giây');
+  });
+
+  it('finds all lowest-percentage students including ties', () => {
+    const records: QuizScoreRecord[] = [
+      { id: '1', timestamp: '', name: 'An', score: 8, total: 10, percentage: 80 },
+      { id: '2', timestamp: '', name: 'Bình', score: 3, total: 10, percentage: 30 },
+      { id: '3', timestamp: '', name: 'Chi', score: 3, total: 10, percentage: 30 },
+      { id: '4', timestamp: '', name: 'Dũng', score: 9, total: 10, percentage: 90 },
+    ];
+    const summary = computeLowestScoreSummary(records);
+    expect(summary).toEqual({
+      minPercentage: 30,
+      lowestIds: ['2', '3'],
+      lowestNames: ['Bình', 'Chi'],
+      totalStudents: 4,
+    });
+    expect(computeLowestScoreSummary([])).toBeNull();
   });
 });

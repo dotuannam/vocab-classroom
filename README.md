@@ -129,9 +129,9 @@ Trên các màn hình **Bốc từ** và **Mini Games** luôn có **Bảng đi�
    - Nhập **Họ và tên** → bấm **Bắt đầu làm bài**.
    - Chọn đáp án Tiếng Việt đúng (`A / B / C / D`) cho từng từ tiếng Anh trước khi đồng hồ đếm ngược về `00:00` → bấm **Nộp bài**.
    - Học viên xem ngay **Tổng điểm**, **Thời gian làm bài** và **Chi tiết câu đúng/sai + đáp án đúng**.
-5. **Admin xem điểm tổng hợp**:
+5. **Admin xem điểm & công bố "MỜI BẠN LÊN XÓA BẢNG"**:
    - Điểm được tự động ghi vào tab `Vocab_Quiz` (gồm `ID`, `Timestamp`, `Name`, `Score`, `Total`, `Percentage`, `Test`, `Duration`).
-   - Giáo viên có thể bấm **Mở Google Sheet điểm** hoặc nhập **Passcode Admin** ngay trong mục **Bảng điểm học viên** để xem bảng điểm trực tiếp trong app.
+   - Giáo viên nhập **Passcode Admin** ngay trong mục **Bảng điểm học viên** để theo dõi điểm trực tiếp. Khi bấm **Kết thúc & Gửi lệnh Xóa bảng** (hoặc bật *Tự động chốt khi hết giờ*), thiết bị của học viên có **tỉ lệ % thấp nhất lớp** sẽ tự động hiện thông báo lớn **"MỜI BẠN LÊN XÓA BẢNG"**.
 
 ---
 

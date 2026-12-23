@@ -15,13 +15,20 @@ import {
 } from 'lucide-react';
 import { fetchGoogleSheetVocab } from '../../services/sheetService';
 import {
+  fetchQuizSessionClosure,
   formatDurationVietnamese,
   generateQuizQuestions,
   getValidQuizPool,
   submitQuizScore,
 } from '../../services/quizService';
 import { soundFx, speakEnglish } from '../../services/soundService';
-import type { QuizConfigPayload, QuizQuestion, QuizSubmissionDetail, VocabItem } from '../../types/vocab';
+import type {
+  QuizConfigPayload,
+  QuizQuestion,
+  QuizSessionClosure,
+  QuizSubmissionDetail,
+  VocabItem,
+} from '../../types/vocab';
 
 interface StudentQuizRunnerProps {
   config: QuizConfigPayload;
@@ -55,8 +62,11 @@ export function StudentQuizRunner({
 
   const [syncState, setSyncState] = useState<'idle' | 'sending' | 'sent' | 'failed'>('idle');
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [submissionId, setSubmissionId] = useState<string | null>(null);
+  const [closure, setClosure] = useState<QuizSessionClosure | null>(null);
 
   const submittedOnceRef = useRef(false);
+  const announcedBoardRef = useRef(false);
 
   const loadSheetData = useCallback(async () => {
     if (preloadedVocab && preloadedVocab.length > 0) {
@@ -110,6 +120,9 @@ export function StudentQuizRunner({
     }
 
     submittedOnceRef.current = false;
+    announcedBoardRef.current = false;
+    setSubmissionId(null);
+    setClosure(null);
     setQuestions(generated);
     setAnswers({});
     setSecondsLeft(Math.max(10, Math.round(config.m * 60)));
@@ -151,6 +164,7 @@ export function StudentQuizRunner({
         durationSeconds: durationSec,
         details,
       });
+      setSubmissionId(res.submissionId);
       if (res.ok) {
         setSyncState('sent');
       } else {
@@ -160,6 +174,42 @@ export function StudentQuizRunner({
     },
     [studentName, config.t, config.dest],
   );
+
+  // Poll for class quiz closure ("MỜI BẠN LÊN XÓA BẢNG") after submission
+  const checkClassResult = useCallback(async () => {
+    if (isPreview) return;
+    const status = await fetchQuizSessionClosure(config.seed);
+    if (status) {
+      setClosure(status);
+    }
+  }, [config.seed, isPreview]);
+
+  useEffect(() => {
+    if (phase !== 'submitted' || isPreview || syncState !== 'sent') return;
+    if (closure?.ended) return;
+
+    checkClassResult();
+    const timer = window.setInterval(() => {
+      checkClassResult();
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [phase, isPreview, syncState, closure?.ended, checkClassResult]);
+
+  const isLowestInClass = useMemo(() => {
+    if (!closure?.ended || closure.totalStudents === 0) return false;
+    if (submissionId && closure.lowestIds.includes(submissionId)) return true;
+    return (
+      resultsSummary.percentage <= closure.minPercentage &&
+      closure.lowestNames.some((n) => n.trim().toLowerCase() === studentName.trim().toLowerCase())
+    );
+  }, [closure, submissionId, resultsSummary.percentage, studentName]);
+
+  useEffect(() => {
+    if (isLowestInClass && !announcedBoardRef.current) {
+      announcedBoardRef.current = true;
+      soundFx.wrong();
+    }
+  }, [isLowestInClass]);
 
   const handleSubmitQuiz = useCallback(
     (autoSubmitted = false) => {
@@ -453,6 +503,41 @@ export function StudentQuizRunner({
       {/* SUBMITTED PHASE */}
       {phase === 'submitted' && (
         <div className="mx-auto max-w-3xl space-y-5 px-4 py-8">
+          {/* Lowest Percentage Alert: "MỜI BẠN LÊN XÓA BẢNG" */}
+          {!isPreview && closure?.ended && isLowestInClass && (
+            <div className="animate-pop-in rounded-3xl border-4 border-rose-500 bg-gradient-to-br from-rose-600 via-red-600 to-orange-500 p-6 text-center text-white shadow-2xl sm:p-8">
+              <div className="text-4xl sm:text-5xl">🧽</div>
+              <h2 className="mt-2 text-2xl font-black tracking-wide uppercase sm:text-4xl">
+                MỜI BẠN LÊN XÓA BẢNG
+              </h2>
+              <p className="mt-2 text-sm font-bold text-rose-100 sm:text-base">
+                Bạn có tỉ lệ % thấp nhất cả lớp ({resultsSummary.percentage}% — {closure.totalStudents} học viên đã nộp)
+              </p>
+            </div>
+          )}
+
+          {!isPreview && closure?.ended && !isLowestInClass && closure.totalStudents > 0 && (
+            <div className="animate-pop-in rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-3 text-center text-sm font-bold text-emerald-800">
+              🎉 An toàn! Bạn không phải lên xóa bảng lần này (Tỉ lệ thấp nhất lớp: {closure.minPercentage}%).
+            </div>
+          )}
+
+          {!isPreview && syncState === 'sent' && !closure?.ended && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-xs font-bold text-indigo-800 sm:text-sm">
+              <span className="flex items-center gap-2">
+                <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
+                <span>Đang chờ bài kiểm tra kết thúc để xác định người lên xóa bảng...</span>
+              </span>
+              <button
+                type="button"
+                onClick={checkClassResult}
+                className="rounded-lg bg-white px-3 py-1 text-xs font-extrabold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-100 cursor-pointer"
+              >
+                Kiểm tra ngay
+              </button>
+            </div>
+          )}
+
           <div className="animate-pop-in rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-md sm:p-8">
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-100 text-amber-600">
               <Trophy className="h-8 w-8" />
