@@ -8,7 +8,10 @@ import { WordPicker } from './components/Picker/WordPicker';
 import { GamesHub } from './components/Games/GamesHub';
 import { QuizAdmin } from './components/Quiz/QuizAdmin';
 import { StudentQuizRunner } from './components/Quiz/StudentQuizRunner';
+import { GrammarHub } from './components/Grammar/GrammarHub';
+import { StudentGrammarQuizRunner } from './components/Grammar/StudentGrammarQuizRunner';
 import { decodeQuizPayload } from './services/quizService';
+import { decodeGrammarQuizPayload } from './services/grammarQuizService';
 
 function AppShell() {
   const { activeTab, syncStatus, dismissUpdateNotice, vocab } = useApp();
@@ -42,21 +45,32 @@ function AppShell() {
         {activeTab === 'picker' && <WordPicker />}
         {activeTab === 'games' && <GamesHub />}
         {activeTab === 'quiz' && <QuizAdmin />}
+        {activeTab === 'grammar' && <GrammarHub />}
       </main>
     </div>
   );
 }
 
 export default function App() {
-  const studentQuizConfig = useMemo(() => {
-    if (typeof window === 'undefined') return null;
+  const { studentVocabQuiz, studentGrammarQuiz } = useMemo(() => {
+    if (typeof window === 'undefined') {
+      return { studentVocabQuiz: null, studentGrammarQuiz: null };
+    }
     const params = new URLSearchParams(window.location.search);
-    const raw = params.get('quiz');
-    return raw ? decodeQuizPayload(raw) : null;
+    const rawVocab = params.get('quiz');
+    const rawGrammar = params.get('gquiz');
+    return {
+      studentVocabQuiz: rawVocab ? decodeQuizPayload(rawVocab) : null,
+      studentGrammarQuiz: rawGrammar ? decodeGrammarQuizPayload(rawGrammar) : null,
+    };
   }, []);
 
-  if (studentQuizConfig) {
-    return <StudentQuizRunner config={studentQuizConfig} />;
+  if (studentGrammarQuiz) {
+    return <StudentGrammarQuizRunner config={studentGrammarQuiz} />;
+  }
+
+  if (studentVocabQuiz) {
+    return <StudentQuizRunner config={studentVocabQuiz} />;
   }
 
   return (

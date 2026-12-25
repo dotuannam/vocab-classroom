@@ -20,10 +20,14 @@
 - **Bốc từ giảng dạy (Word Picker)**:
   - **EN → Nghĩa Tiếng Việt**: Hiển thị từ tiếng Anh cỡ lớn, loại từ, phát âm chuẩn, link tra Cambridge; giữ ẩn nghĩa Tiếng Việt cho đến khi giáo viên bấm **Hiện đáp án**.
   - **Đồng / Gần nghĩa (Synonyms)**: Kết hợp dữ liệu cột `SYNONYMS` trong Sheet (nếu có) và tra cứu tự động miễn phí qua **Datamuse API** + **Free Dictionary API** (có lưu cache dùng lại nhanh). Hỗ trợ đảo chiều: *Hiện từ gốc → Hỏi đồng nghĩa* hoặc *Hiện đồng nghĩa → Đoán từ gốc*.
-- **Chế độ Kiểm tra & Quét mã QR (Quiz Mode)**:
+- **Chế độ Kiểm tra Từ vựng & Quét mã QR (Quiz Mode)**:
   - **Admin tạo đề linh hoạt**: Chọn tên bài thi, số lượng câu hỏi, thời gian làm bài (phút), phạm vi từ vựng, chế độ phân phối đề (*Cùng 1 bộ đề cả lớp* có tùy chọn xáo thứ tự hoặc *Ngẫu nhiên từng máy*) và tên tab lưu điểm.
   - **Học viên quét mã QR trên điện thoại**: Mở trang web thi trên GitHub Pages, nhập họ tên, làm bài trắc nghiệm **1 từ tiếng Anh kèm 4 lựa chọn Tiếng Việt** có đồng hồ đếm ngược.
   - **Đồng bộ điểm về Google Sheet chung**: Khi nộp bài (hoặc hết giờ), điểm số, tỷ lệ %, thời lượng làm bài và chi tiết đúng/sai được gửi tự động qua Google Apps Script về tab `Vocab_Quiz` (hoặc tab tùy chọn) trong Spreadsheet chung.
+- **Chế độ Kiểm tra Ngữ pháp (3 Bảng chuẩn: Đại từ, Chủ động & Bị động Passive Voice)**:
+  - Bật/tắt linh hoạt từng bảng và từng cột của bảng (*Đại từ chủ ngữ / Tân ngữ / TTSH / ĐTSH / Phản thân*; *Đơn / Tiếp diễn / Hoàn thành / Hoàn thành tiếp diễn* ở cả **Chủ động** & **Bị động**).
+  - **Bảng trình chiếu & Che ô (Flash Grid)**: Che ngẫu nhiên `30% / 50% / 75% / 100%` ô và bấm từng ô để lật đáp án trên máy chiếu.
+  - **Kiểm tra QR kết hợp cả 4 dạng câu hỏi**: Trắc nghiệm tọa độ & công thức, Điền câu ngữ cảnh, Ghép mảnh công thức (Chip Builder), và Điền bảng che ô — đổ điểm về tab `Grammar_Quiz` + hỗ trợ thông báo **"MỜI BẠN LÊN XÓA BẢNG"** cho học viên thấp % nhất lớp.
 - **Mini Games lớp học**:
   - **Hangman** (Người treo cổ): Bàn phím A–Z cảm ứng + bàn phím vật lý, gợi ý loại từ / nghĩa Việt / mở 1 chữ cái.
   - **Charades** (Đoán từ qua hành động): Màn hình chờ che từ cho người diễn, đếm ngược `30s / 60s / 90s`, nút **Đúng (+1)** / **Bỏ qua**, tổng kết lượt.

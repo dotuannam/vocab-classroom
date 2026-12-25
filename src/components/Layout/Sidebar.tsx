@@ -2,6 +2,7 @@ import {
   BookOpen,
   ClipboardCheck,
   Gamepad2,
+  GraduationCap,
   Maximize2,
   Minimize2,
   RefreshCw,
@@ -16,8 +17,9 @@ import type { AppTab } from '../../types/vocab';
 const NAV_ITEMS: Array<{ id: AppTab; label: string; shortLabel: string; icon: typeof Table2 }> = [
   { id: 'sheet', label: 'Nguồn Google Sheet', shortLabel: 'Sheet', icon: Table2 },
   { id: 'picker', label: 'Bốc Từ Giảng Dạy', shortLabel: 'Bốc từ', icon: Shuffle },
-  { id: 'games', label: 'Mini Games Lớp Học', shortLabel: 'Mini Games', icon: Gamepad2 },
-  { id: 'quiz', label: 'Kiểm tra & QR', shortLabel: 'Kiểm tra', icon: ClipboardCheck },
+  { id: 'games', label: 'Mini Games Lớp Học', shortLabel: 'Games', icon: Gamepad2 },
+  { id: 'quiz', label: 'Kiểm tra Từ vựng', shortLabel: 'KT Từ', icon: ClipboardCheck },
+  { id: 'grammar', label: 'Kiểm tra Ngữ pháp', shortLabel: 'Ngữ pháp', icon: GraduationCap },
 ];
 
 export function Sidebar() {
@@ -120,7 +122,7 @@ export function Sidebar() {
 
       {/* Mobile Bottom Tab Bar (for Android / small screens) */}
       <nav className="fixed right-0 bottom-0 left-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur md:hidden">
-        <div className="grid grid-cols-4 gap-1 px-2 py-1.5">
+        <div className="grid grid-cols-5 gap-1 px-1.5 py-1.5">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;

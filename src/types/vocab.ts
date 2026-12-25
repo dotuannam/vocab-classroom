@@ -41,7 +41,7 @@ export interface Team {
   color: string;
 }
 
-export type AppTab = 'sheet' | 'picker' | 'games' | 'quiz';
+export type AppTab = 'sheet' | 'picker' | 'games' | 'quiz' | 'grammar';
 export type MiniGameId = 'hangman' | 'charades' | 'hotseat';
 
 export interface SyncStatus {
@@ -108,6 +108,74 @@ export interface QuizSessionClosure {
   totalStudents: number;
   closedAt: string;
 }
+
+export type GrammarTableId = 'pronouns' | 'active' | 'passive';
+export type GrammarQuestionType = 'mcq' | 'context' | 'builder' | 'grid';
+
+export interface GrammarTableSelection {
+  pronouns: number[]; // column indices 0..4
+  active: number[]; // column indices 0..3
+  passive: number[]; // column indices 0..3
+}
+
+export interface GrammarQuizConfigPayload {
+  v: 1;
+  t: string;
+  n: number;
+  m: number;
+  qMode: QuizQuestionMode;
+  shuf: boolean;
+  seed: number;
+  dest: string;
+  tables: GrammarTableSelection;
+  types: GrammarQuestionType[];
+}
+
+export interface GrammarQuestionMcq {
+  index: number;
+  kind: 'mcq' | 'context';
+  badge: string;
+  prompt: string;
+  subPrompt?: string;
+  options: string[];
+  correctOptionIndex: number;
+  explanation: string;
+}
+
+export interface GrammarQuestionBuilder {
+  index: number;
+  kind: 'builder';
+  badge: string;
+  prompt: string;
+  subPrompt?: string;
+  tokens: string[]; // shuffled chip bank including distractors
+  correctSequence: string[];
+  correctFormulaText: string;
+  explanation: string;
+}
+
+export interface GrammarGridCell {
+  colLabel: string;
+  value: string;
+  hidden: boolean;
+}
+
+export interface GrammarQuestionGrid {
+  index: number;
+  kind: 'grid';
+  badge: string;
+  prompt: string;
+  rowLabel: string;
+  cells: GrammarGridCell[];
+  choices: string[]; // selectable word/formula chips
+  correctByCol: Record<string, string>;
+  explanation: string;
+}
+
+export type GrammarQuestion =
+  | GrammarQuestionMcq
+  | GrammarQuestionBuilder
+  | GrammarQuestionGrid;
 
 declare global {
   interface Window {
